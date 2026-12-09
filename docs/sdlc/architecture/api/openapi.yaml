@@ -2,6 +2,446 @@
 openapi: 3.1.0
 info:
   title: RAG CAHTBOT
-  version: architecture-v0
+  version: architecture-v1
   description: Designed API from the approved architecture (not extracted from code).
-paths: {}
+paths:
+  /auth/callback:
+    get:
+      summary: 'OIDC redirect handler: exchanges the code, verifies directory membership
+        and role, creates a server-side session, return'
+      description: 'OIDC redirect handler: exchanges the code, verifies directory
+        membership and role, creates a server-side session, returns an opaque bearer
+        token in the body.'
+      operationId: get_auth_callback
+      parameters: []
+      responses:
+        '200':
+          description: '{ token, role, display_name }'
+  /auth/login:
+    get:
+      summary: Start Entra ID OIDC sign-in; redirects the browser to the authorize
+        URL. No public sign-up exists.
+      description: Start Entra ID OIDC sign-in; redirects the browser to the authorize
+        URL. No public sign-up exists.
+      operationId: get_auth_login
+      parameters: []
+      responses:
+        '200':
+          description: 302 redirect to Entra authorize URL
+  /auth/logout:
+    post:
+      summary: Revoke the current server-side session so the token can no longer be
+        reused.
+      description: Revoke the current server-side session so the token can no longer
+        be reused.
+      operationId: post_auth_logout
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: none (bearer token)
+      responses:
+        '200':
+          description: 204 No Content
+      security:
+      - bearerAuth: []
+  /auth/me:
+    get:
+      summary: Return the signed-in user's profile and role; rejects expired/revoked/deactivated
+        sessions.
+      description: Return the signed-in user's profile and role; rejects expired/revoked/deactivated
+        sessions.
+      operationId: get_auth_me
+      parameters: []
+      responses:
+        '200':
+          description: '{ id, email, display_name, role }'
+      security:
+      - bearerAuth: []
+  /conversations:
+    get:
+      summary: List the signed-in user's own conversations (private per user).
+      description: List the signed-in user's own conversations (private per user).
+      operationId: get_conversations
+      parameters: []
+      responses:
+        '200':
+          description: '[{ id, title, updated_at }]'
+      security:
+      - bearerAuth: []
+    post:
+      summary: Start a new conversation with no carried-over context.
+      description: Start a new conversation with no carried-over context.
+      operationId: post_conversations
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: '{ title? }'
+      responses:
+        '200':
+          description: 201 { id }
+      security:
+      - bearerAuth: []
+  /conversations/{id}:
+    get:
+      summary: Open a saved conversation with its messages, citations, and general-knowledge
+        indicators preserved. Only the owner may r
+      description: Open a saved conversation with its messages, citations, and general-knowledge
+        indicators preserved. Only the owner may read it.
+      operationId: get_conversations_id
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: '{ id, messages: [{ role, content, from_documents, citations
+            }] }'
+      security:
+      - bearerAuth: []
+  /conversations/{id}/messages:
+    post:
+      summary: Send a question; retrieves passages over the shared corpus using prior
+        turns, streams a grounded Azure OpenAI answer wit
+      description: Send a question; retrieves passages over the shared corpus using
+        prior turns, streams a grounded Azure OpenAI answer with citations or a flagged
+        general-knowledge fallback.
+      operationId: post_conversations_id_messages
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: '{ content }'
+      responses:
+        '200':
+          description: text/event-stream of tokens then { message_id, from_documents,
+            citations }
+      security:
+      - bearerAuth: []
+  /documents:
+    get:
+      summary: List all documents in the shared corpus with name, upload date and
+        processing status.
+      description: List all documents in the shared corpus with name, upload date
+        and processing status.
+      operationId: get_documents
+      parameters: []
+      responses:
+        '200':
+          description: '[{ id, name, format, status, upload_date, failure_reason }]'
+      security:
+      - bearerAuth: []
+    post:
+      summary: Upload a supported file; store source in S3, create document as processing,
+        enqueue indexing. Rejects unsupported/no-tex
+      description: Upload a supported file; store source in S3, create document as
+        processing, enqueue indexing. Rejects unsupported/no-text files.
+      operationId: post_documents
+      parameters: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: 'multipart/form-data: file'
+      responses:
+        '200':
+          description: 202 { id, name, status }
+      security:
+      - bearerAuth: []
+  /documents/{id}:
+    put:
+      summary: Replace a document with an updated supported file; store new source,
+        remove previous passages, re-index.
+      description: Replace a document with an updated supported file; store new source,
+        remove previous passages, re-index.
+      operationId: put_documents_id
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: 'multipart/form-data: file'
+      responses:
+        '200':
+          description: 202 { id, status }
+      security:
+      - bearerAuth: []
+    delete:
+      summary: Delete a document, removing its S3 source and all indexed passages
+        from the corpus.
+      description: Delete a document, removing its S3 source and all indexed passages
+        from the corpus.
+      operationId: delete_documents_id
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 204 No Content
+      security:
+      - bearerAuth: []
+  /documents/{id}/reindex:
+    post:
+      summary: Trigger reindexing of a document (re-extract, re-chunk, re-embed);
+        status reflects processing then indexed.
+      description: Trigger reindexing of a document (re-extract, re-chunk, re-embed);
+        status reflects processing then indexed.
+      operationId: post_documents_id_reindex
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              description: none
+      responses:
+        '200':
+          description: 202 { id, status }
+      security:
+      - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    users:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        entra_oid:
+          type: string
+        email:
+          type: string
+        display_name:
+          type: string
+        role:
+          type: string
+        is_active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - entra_oid
+      - email
+      - role
+      - is_active
+      - created_at
+    sessions:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        token_hash:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        revoked_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - user_id
+      - token_hash
+      - created_at
+      - expires_at
+    documents:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        s3_key:
+          type: string
+        format:
+          type: string
+        status:
+          type: string
+        failure_reason:
+          type: string
+        version:
+          type: integer
+        uploaded_by:
+          type: string
+          format: uuid
+        upload_date:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - name
+      - s3_key
+      - format
+      - status
+      - version
+      - uploaded_by
+      - upload_date
+      - updated_at
+    passages:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        document_id:
+          type: string
+          format: uuid
+        chunk_index:
+          type: integer
+        section:
+          type: string
+        content:
+          type: string
+        embedding:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - document_id
+      - chunk_index
+      - content
+      - embedding
+      - created_at
+    conversations:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - user_id
+      - created_at
+      - updated_at
+    messages:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        conversation_id:
+          type: string
+          format: uuid
+        role:
+          type: string
+        content:
+          type: string
+        from_documents:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - conversation_id
+      - role
+      - content
+      - from_documents
+      - created_at
+    citations:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        message_id:
+          type: string
+          format: uuid
+        document_id:
+          type: string
+          format: uuid
+        passage_id:
+          type: string
+          format: uuid
+        document_name:
+          type: string
+        section:
+          type: string
+      required:
+      - id
+      - message_id
+      - document_id
+      - document_name
+    audit_logs:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        action:
+          type: string
+        target_type:
+          type: string
+        target_id:
+          type: string
+        ip_address:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+      required:
+      - id
+      - action
+      - created_at
